@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Dashboard – Event Management</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+
+  <!-- Navbar -->
+  <header class="navbar">
+    <div class="logo"><span>🎫</span> EventHub</div>
+    <nav>
+      <a href="/dashboard" class="active">Dashboard</a>
+      <a href="/events">Browse Events</a>
+    </nav>
+    <div class="user-info">
+      <span id="userName">Loading...</span>
+      <button class="btn-logout" onclick="logout()">Logout</button>
+    </div>
+  </header>
+
+  <div class="container">
+
+    <!-- Page Header -->
+    <div class="page-header">
+      <div>
+        <h1 id="greetingMsg">Welcome!</h1>
+        <p class="subtitle">Here's a summary of your activity</p>
+      </div>
+      <a href="/events" class="btn btn-primary">Browse Events</a>
+    </div>
+
+    <!-- Stats -->
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-icon">🎟️</div>
+        <div class="stat-number" id="totalRegistered">0</div>
+        <div class="stat-label">Events Registered</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">📅</div>
+        <div class="stat-number" id="upcomingCount">0</div>
+        <div class="stat-label">Upcoming Events</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">✅</div>
+        <div class="stat-number" id="pastCount">0</div>
+        <div class="stat-label">Past Events</div>
+      </div>
+    </div>
+
+    <!-- My Registrations -->
+    <div class="card">
+      <div class="card-header">
+        <h2>My Registered Events</h2>
+        <span id="regCount" class="badge badge-primary">0 events</span>
+      </div>
+
+      <div id="alert" class="alert"></div>
+      <div id="regList">
+        <div class="empty-state">
+          <div class="empty-icon">📭</div>
+          <p>Loading your registrations...</p>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    // ── Auth Guard ──────────────────────────────────────────
+    const token = localStorage.getItem('token');
+    const user  = JSON.parse(localStorage.getItem('user') || 'null');
+    if (!token || !user) { window.location.href = '/'; }
+    if (user && user.role === 'admin') { window.location.href = '/admin'; }
+
+    document.getElementById('userName').textContent = user?.name || '';
+    document.getElementById('greetingMsg').textContent = `Welcome, ${user?.name}! 👋`;
+
+    // ── Load Registrations ──────────────────────────────────
+    async function loadMyRegistrations() {
+      try {
+        const res  = await fetch('/api/registrations/my', {
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message);
+
+        renderRegistrations(data);
+      } catch (err) {
+        showAlert(err.message, 'error');
+      }
+    }
+
+    function renderRegistrations(regs) {
+      const now      = new Date();
+      const upcoming = regs.filter(r => new Date(r.event?.date) >= now);
+      const past     = regs.filter(r => new Date(r.event?.date) <  now);
+
+      document.getElementById('totalRegistered').textContent = regs.length;
+      document.getElementById('upcomingCount').textContent   = upcoming.length;
+      document.getElementById('pastCount').textContent       = past.length;
+      document.getElementById('regCount').textContent        = `${regs.length} events`;
+
+      const container = document.getElementById('regList');
+      if (regs.length === 0) {
+        container.innerHTML = `
+          <div class="empty-state">
+            <div class="empty-icon">📭</div>
+            <p>You haven't registered for any events yet.</p>
+            <a href="/events" class="btn btn-primary" style="margin-top:1rem;">Browse Events</a>
+          </div>`;
+        return;
+      }
+
+      container.innerHTML = `
+        <div class="table-wrapper">
+          <table>
+            <thead>
+              <tr>
+                <th>Event</th>
+                <th>Date</th>
+                <th>Location</th>
+                <th>Status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${regs.map(r => {
+                const isPast = new Date(r.event?.date) < now;
+                const dateStr = r.event?.date
+                  ? new Date(r.event.date).toLocaleDateString('en-IN', { day:'numeric', month:'short', year:'numeric' })
+                  : 'N/A';
+                return `
+                  <tr>
+                    <td><strong>${r.event?.title || 'Deleted Event'}</strong></td>
+                    <td>${dateStr}</td>
+                    <td>${r.event?.location || '—'}</td>
+                    <td>
+                      <span class="badge ${isPast ? 'badge-warning' : 'badge-success'}">
+                        ${isPast ? 'Completed' : 'Upcoming'}
+                      </span>
+                    </td>
+                    <td>
+                      ${!isPast ? `<button class="btn btn-danger" style="padding:0.3rem 0.8rem;font-size:0.8rem;"
+                        onclick="cancelReg('${r._id}')">Cancel</button>` : '—'}
+                    </td>
+                  </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>`;
+    }
+
+    // ── Cancel Registration ─────────────────────────────────
+    async function cancelReg(id) {
+      if (!confirm('Cancel this registration?')) return;
+      try {
+        const res  = await fetch(`/api/registrations/${id}`, {
+          method: 'DELETE',
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message);
+        showAlert('Registration cancelled.', 'success');
+        loadMyRegistrations();
+      } catch (err) {
+        showAlert(err.message, 'error');
+      }
+    }
+
+    function showAlert(msg, type) {
+      const el = document.getElementById('alert');
+      el.textContent = msg;
+      el.className = `alert alert-${type} show`;
+      setTimeout(() => { el.className = 'alert'; }, 3000);
+    }
+
+    function logout() {
+      localStorage.clear();
+      window.location.href = '/';
+    }
+
+    loadMyRegistrations();
+  </script>
+</body>
+</html>

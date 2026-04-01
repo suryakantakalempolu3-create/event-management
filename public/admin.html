@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Admin Panel – Event Management</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+
+  <!-- Navbar -->
+  <header class="navbar">
+    <div class="logo"><span>🎫</span> EventHub <span style="font-size:0.75rem;background:#eef2ff;color:#4f46e5;padding:2px 8px;border-radius:20px;margin-left:8px;">Admin</span></div>
+    <nav>
+      <a href="#events" onclick="showTab('events')" id="tab-events" class="active">Events</a>
+      <a href="#users" onclick="showTab('users')" id="tab-users">Users</a>
+      <a href="#registrations" onclick="showTab('registrations')" id="tab-registrations">Registrations</a>
+    </nav>
+    <div class="user-info">
+      <span id="userName"></span>
+      <button class="btn-logout" onclick="logout()">Logout</button>
+    </div>
+  </header>
+
+  <div class="container">
+
+    <!-- Stats -->
+    <div class="stats-grid" id="statsGrid">
+      <div class="stat-card">
+        <div class="stat-icon">🎪</div>
+        <div class="stat-number" id="statEvents">—</div>
+        <div class="stat-label">Total Events</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">👤</div>
+        <div class="stat-number" id="statUsers">—</div>
+        <div class="stat-label">Total Users</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🎟️</div>
+        <div class="stat-number" id="statRegs">—</div>
+        <div class="stat-label">Total Registrations</div>
+      </div>
+    </div>
+
+    <div id="alert" class="alert"></div>
+
+    <!-- ── EVENTS TAB ─────────────────────────────────────── -->
+    <div id="section-events">
+      <div class="card">
+        <div class="card-header">
+          <h2>Manage Events</h2>
+          <button class="btn btn-primary" onclick="openCreateModal()">+ Add Event</button>
+        </div>
+        <div class="table-wrapper" id="eventsTable">
+          <p style="color:var(--gray);padding:1rem;">Loading...</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── USERS TAB ──────────────────────────────────────── -->
+    <div id="section-users" style="display:none;">
+      <div class="card">
+        <div class="card-header"><h2>Registered Users</h2></div>
+        <div class="table-wrapper" id="usersTable">
+          <p style="color:var(--gray);padding:1rem;">Loading...</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── REGISTRATIONS TAB ──────────────────────────────── -->
+    <div id="section-registrations" style="display:none;">
+      <div class="card">
+        <div class="card-header"><h2>All Registrations</h2></div>
+        <div class="table-wrapper" id="regsTable">
+          <p style="color:var(--gray);padding:1rem;">Loading...</p>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ── Create / Edit Event Modal ─────────────────────────── -->
+  <div class="modal-overlay" id="eventModal">
+    <div class="modal">
+      <h3 id="modalTitle">Create New Event</h3>
+      <input type="hidden" id="editingId" />
+
+      <div class="form-group">
+        <label>Event Title</label>
+        <input type="text" id="ev-title" placeholder="e.g. Tech Summit 2025" />
+      </div>
+      <div class="form-group">
+        <label>Description</label>
+        <textarea id="ev-desc" placeholder="Describe the event..."></textarea>
+      </div>
+      <div class="form-group">
+        <label>Date & Time</label>
+        <input type="datetime-local" id="ev-date" />
+      </div>
+      <div class="form-group">
+        <label>Location</label>
+        <input type="text" id="ev-location" placeholder="e.g. Pune, Maharashtra" />
+      </div>
+      <div class="form-group">
+        <label>Capacity</label>
+        <input type="number" id="ev-capacity" placeholder="e.g. 100" min="1" />
+      </div>
+
+      <div class="modal-actions">
+        <button class="btn btn-outline" onclick="closeModal()">Cancel</button>
+        <button class="btn btn-primary" onclick="saveEvent()">Save Event</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ── Auth Guard ──────────────────────────────────────────
+    const token = localStorage.getItem('token');
+    const user  = JSON.parse(localStorage.getItem('user') || 'null');
+    if (!token || !user || user.role !== 'admin') { window.location.href = '/'; }
+
+    document.getElementById('userName').textContent = user?.name || 'Admin';
+
+    // ── Tab Navigation ──────────────────────────────────────
+    function showTab(tab) {
+      ['events','users','registrations'].forEach(t => {
+        document.getElementById(`section-${t}`).style.display = t === tab ? 'block' : 'none';
+        document.getElementById(`tab-${t}`).classList.toggle('active', t === tab);
+      });
+      if (tab === 'events')        loadEvents();
+      if (tab === 'users')         loadUsers();
+      if (tab === 'registrations') loadRegistrations();
+    }
+
+    // ── Load Stats ──────────────────────────────────────────
+    async function loadStats() {
+      try {
+        const res  = await fetch('/api/admin/stats', { headers: auth() });
+        const data = await res.json();
+        document.getElementById('statEvents').textContent = data.totalEvents;
+        document.getElementById('statUsers').textContent  = data.totalUsers;
+        document.getElementById('statRegs').textContent   = data.totalRegs;
+      } catch (e) {}
+    }
+
+    // ── Load Events ─────────────────────────────────────────
+    async function loadEvents() {
+      const res  = await fetch('/api/events');
+      const data = await res.json();
+      const el   = document.getElementById('eventsTable');
+
+      if (!data.length) {
+        el.innerHTML = '<div class="empty-state"><div class="empty-icon">📭</div><p>No events yet. Create one!</p></div>';
+        return;
+      }
+
+      el.innerHTML = `
+        <table>
+          <thead>
+            <tr><th>Title</th><th>Date</th><th>Location</th><th>Capacity</th><th>Registered</th><th>Actions</th></tr>
+          </thead>
+          <tbody>
+            ${data.map(ev => `
+              <tr>
+                <td><strong>${ev.title}</strong></td>
+                <td>${new Date(ev.date).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})}</td>
+                <td>${ev.location}</td>
+                <td>${ev.capacity}</td>
+                <td>
+                  <span class="badge ${ev.registeredCount >= ev.capacity ? 'badge-danger' : 'badge-success'}">
+                    ${ev.registeredCount} / ${ev.capacity}
+                  </span>
+                </td>
+                <td style="display:flex;gap:0.5rem;">
+                  <button class="btn btn-outline" style="padding:0.3rem 0.8rem;font-size:0.8rem;"
+                    onclick='openEditModal(${JSON.stringify(ev)})'>Edit</button>
+                  <button class="btn btn-danger" style="padding:0.3rem 0.8rem;font-size:0.8rem;"
+                    onclick="deleteEvent('${ev._id}')">Delete</button>
+                </td>
+              </tr>`).join('')}
+          </tbody>
+        </table>`;
+    }
+
+    // ── Load Users ──────────────────────────────────────────
+    async function loadUsers() {
+      const res  = await fetch('/api/admin/users', { headers: auth() });
+      const data = await res.json();
+      const el   = document.getElementById('usersTable');
+
+      el.innerHTML = `
+        <table>
+          <thead><tr><th>#</th><th>Name</th><th>Email</th><th>Joined</th></tr></thead>
+          <tbody>
+            ${data.map((u, i) => `
+              <tr>
+                <td>${i + 1}</td>
+                <td>${u.name}</td>
+                <td>${u.email}</td>
+                <td>${new Date(u.createdAt).toLocaleDateString('en-IN')}</td>
+              </tr>`).join('')}
+          </tbody>
+        </table>`;
+    }
+
+    // ── Load Registrations ──────────────────────────────────
+    async function loadRegistrations() {
+      const res  = await fetch('/api/admin/registrations', { headers: auth() });
+      const data = await res.json();
+      const el   = document.getElementById('regsTable');
+
+      el.innerHTML = `
+        <table>
+          <thead><tr><th>#</th><th>User</th><th>Email</th><th>Event</th><th>Date</th><th>Registered On</th></tr></thead>
+          <tbody>
+            ${data.map((r, i) => `
+              <tr>
+                <td>${i + 1}</td>
+                <td>${r.user?.name || '—'}</td>
+                <td>${r.user?.email || '—'}</td>
+                <td>${r.event?.title || '—'}</td>
+                <td>${r.event?.date ? new Date(r.event.date).toLocaleDateString('en-IN') : '—'}</td>
+                <td>${new Date(r.registeredAt).toLocaleDateString('en-IN')}</td>
+              </tr>`).join('')}
+          </tbody>
+        </table>`;
+    }
+
+    // ── Modal Helpers ───────────────────────────────────────
+    function openCreateModal() {
+      document.getElementById('modalTitle').textContent = 'Create New Event';
+      document.getElementById('editingId').value = '';
+      ['title','desc','date','location','capacity'].forEach(f =>
+        document.getElementById(`ev-${f}`).value = '');
+      document.getElementById('eventModal').classList.add('open');
+    }
+
+    function openEditModal(ev) {
+      document.getElementById('modalTitle').textContent = 'Edit Event';
+      document.getElementById('editingId').value     = ev._id;
+      document.getElementById('ev-title').value      = ev.title;
+      document.getElementById('ev-desc').value       = ev.description;
+      document.getElementById('ev-date').value       = ev.date?.slice(0,16);
+      document.getElementById('ev-location').value  = ev.location;
+      document.getElementById('ev-capacity').value  = ev.capacity;
+      document.getElementById('eventModal').classList.add('open');
+    }
+
+    function closeModal() {
+      document.getElementById('eventModal').classList.remove('open');
+    }
+
+    // ── Save Event (Create or Update) ───────────────────────
+    async function saveEvent() {
+      const id       = document.getElementById('editingId').value;
+      const payload  = {
+        title:       document.getElementById('ev-title').value.trim(),
+        description: document.getElementById('ev-desc').value.trim(),
+        date:        document.getElementById('ev-date').value,
+        location:    document.getElementById('ev-location').value.trim(),
+        capacity:    Number(document.getElementById('ev-capacity').value)
+      };
+
+      if (!payload.title || !payload.description || !payload.date || !payload.location || !payload.capacity) {
+        return showAlert('Please fill in all fields.', 'error');
+      }
+
+      try {
+        const res  = await fetch(id ? `/api/events/${id}` : '/api/events', {
+          method:  id ? 'PUT' : 'POST',
+          headers: { 'Content-Type': 'application/json', ...auth() },
+          body:    JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message);
+
+        closeModal();
+        showAlert(id ? 'Event updated!' : 'Event created!', 'success');
+        loadEvents();
+        loadStats();
+      } catch (err) {
+        showAlert(err.message, 'error');
+      }
+    }
+
+    // ── Delete Event ────────────────────────────────────────
+    async function deleteEvent(id) {
+      if (!confirm('Are you sure you want to delete this event?')) return;
+      try {
+        const res  = await fetch(`/api/events/${id}`, {
+          method: 'DELETE', headers: auth()
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message);
+        showAlert('Event deleted.', 'success');
+        loadEvents();
+        loadStats();
+      } catch (err) {
+        showAlert(err.message, 'error');
+      }
+    }
+
+    // ── Utilities ───────────────────────────────────────────
+    function auth() { return { 'Authorization': `Bearer ${token}` }; }
+
+    function showAlert(msg, type) {
+      const el = document.getElementById('alert');
+      el.textContent = msg;
+      el.className = `alert alert-${type} show`;
+      setTimeout(() => { el.className = 'alert'; }, 3500);
+    }
+
+    function logout() { localStorage.clear(); window.location.href = '/'; }
+
+    // Close modal on overlay click
+    document.getElementById('eventModal').addEventListener('click', function(e) {
+      if (e.target === this) closeModal();
+    });
+
+    // ── Init ────────────────────────────────────────────────
+    loadStats();
+    loadEvents();
+  </script>
+</body>
+</html>
